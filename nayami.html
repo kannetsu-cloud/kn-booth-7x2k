@@ -499,7 +499,7 @@ body.voting #vmode,body.result #vmode{display:none}
   </div>
 
   <div id="adm"><div id="admb"><button id="admc" type="button">CSVをコピー</button><button id="admsnd" type="button">音：オン</button><button id="admx" type="button">閉じる</button></div>
-    <h2>投票の集計<span id="admv">版 1129-01</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
+    <h2>投票の集計<span id="admv">版 1202-01</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
   <div id="chg"><div id="chgt">集計中…</div><div id="chgb"><div id="chgf"></div></div></div>
   <canvas id="fxc"></canvas>
   <div id="hint">気になる課題をタップしてください</div>
@@ -1080,10 +1080,24 @@ const netHd=()=>({'apikey':NET.key,'Authorization':'Bearer '+NET.key,
   'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'});
 
 /* 自分の行を書き込む（現在の合計をそのまま上書き） */
+/* 送る行をつくる。今日ぶんに加えて、保存してある過去の日ぶんも一緒に送る。
+   通信が切れたまま一日が終わっても、つながった時点で自動的に取り戻せる。 */
+function pushRows(){
+  const rows=[{id:today()+'|'+DEV,day:today(),dev:DEV,
+    p:own.p|0,n:own.n|0,w:own.w|0,v:W.map((w,i)=>own.v[i]|0)}];
+  try{const a=loadAll(),t=today();
+    Object.keys(a).forEach(d=>{
+      if(d===t||d<EVENT_START)return;
+      const o=a[d].o;
+      if(!o||!Array.isArray(o.v)||o.v.length!==W.length)return;
+      if(!(o.p|0)&&!(o.n|0))return;          /* 空の日は送らない */
+      rows.push({id:d+'|'+DEV,day:d,dev:DEV,
+        p:o.p|0,n:o.n|0,w:o.w|0,v:o.v.map(x=>x|0)})})}catch(e){}
+  return rows}
+
 async function netPush(){
   if(!netLive()||netBusy)return; netBusy=true;
-  const body=[{id:today()+'|'+DEV,day:today(),dev:DEV,
-    p:own.p|0,n:own.n|0,w:own.w|0,v:W.map((w,i)=>own.v[i]|0)}];
+  const body=pushRows();
   try{
     const r=await fetch(NET.url+'/rest/v1/'+NET.tbl+'?on_conflict=id',
       {method:'POST',headers:netHd(),body:JSON.stringify(body)});
