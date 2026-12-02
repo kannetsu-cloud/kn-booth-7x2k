@@ -499,7 +499,7 @@ body.voting #vmode,body.result #vmode{display:none}
   </div>
 
   <div id="adm"><div id="admb"><button id="admc" type="button">CSVをコピー</button><button id="admsnd" type="button">音：オン</button><button id="admx" type="button">閉じる</button></div>
-    <h2>投票の集計<span id="admv">版 1202-01</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
+    <h2>投票の集計<span id="admv">版 1202-02</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
   <div id="chg"><div id="chgt">集計中…</div><div id="chgb"><div id="chgf"></div></div></div>
   <canvas id="fxc"></canvas>
   <div id="hint">気になる課題をタップしてください</div>
@@ -1095,15 +1095,21 @@ function pushRows(){
         p:o.p|0,n:o.n|0,w:o.w|0,v:o.v.map(x=>x|0)})})}catch(e){}
   return rows}
 
+async function netPost(rows){
+  const r=await fetch(NET.url+'/rest/v1/'+NET.tbl+'?on_conflict=id',
+    {method:'POST',headers:netHd(),body:JSON.stringify(rows)});
+  if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,120));}
+
 async function netPush(){
   if(!netLive()||netBusy)return; netBusy=true;
-  const body=pushRows();
+  const rows=pushRows(),now=rows.shift();
+  now.upd=new Date().toISOString();   /* 今日ぶんには現在時刻を入れる＝本当の最終接続時刻 */
   try{
-    const r=await fetch(NET.url+'/rest/v1/'+NET.tbl+'?on_conflict=id',
-      {method:'POST',headers:netHd(),body:JSON.stringify(body)});
-    if(r.ok){netDirty=false;netOK=true;netErr=''}
-    else{netOK=false;netErr='送信 '+r.status+' '+(await r.text()).slice(0,120)}
-  }catch(e){netOK=false;netErr='送信 '+String(e).slice(0,120)}
+    /* 過去の日ぶんは時刻を送らない。当時の記録をそのまま残すため、別の送信にする */
+    if(rows.length)await netPost(rows);
+    await netPost([now]);
+    netDirty=false;netOK=true;netErr='';
+  }catch(e){netOK=false;netErr='送信 '+String(e.message||e).slice(0,120)}
   finally{netBusy=false}}
 
 /* その日の全端末ぶんを取得して、他の端末ぶんを合計する */
