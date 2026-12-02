@@ -499,7 +499,7 @@ body.voting #vmode,body.result #vmode{display:none}
   </div>
 
   <div id="adm"><div id="admb"><button id="admc" type="button">CSVをコピー</button><button id="admsnd" type="button">音：オン</button><button id="admx" type="button">閉じる</button></div>
-    <h2>投票の集計<span id="admv">版 1202-02</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
+    <h2>投票の集計<span id="admv">版 1202-03</span></h2><p id="admn"></p><p id="admp"></p><div id="admt"></div><textarea id="admcsv" readonly></textarea></div>
   <div id="chg"><div id="chgt">集計中…</div><div id="chgb"><div id="chgf"></div></div></div>
   <canvas id="fxc"></canvas>
   <div id="hint">気になる課題をタップしてください</div>
@@ -556,6 +556,8 @@ var mode='idle';                     /* idle / vote / result */
 let people=128,lotN=0,lotWin=0;      /* 画面に出すのは累計 */
 /* own=この端末ぶん / oth=他の端末ぶんの合計。画面の数字は own+oth */
 let own={p:0,n:0,w:0,v:[]},oth={p:0,n:0,w:0,v:[]};
+/* past=会期中の、今日より前の日の合計（全端末ぶん）。画面に出すのは past+own+oth */
+let past={p:0,n:0,w:0,v:[]};
 let dayP=0,dayV=W.map(()=>0);        /* 保存するのは本日ぶん */
 const SHOW_FROM='2026/12/1 10:00';   /* 集計期間の開始 */
 const maxV=()=>Math.max(1,...W.map(w=>w.v));
@@ -651,7 +653,7 @@ function restoreHead(){
   $('s1k').textContent='プラスチック成形業界';
   $('s1h').innerHTML='「現場のリアルな課題」<em>大調査！</em>';
   $('s1s').innerHTML=tot()<=10?'<em>最初の一票</em>を、あなたから。'
-                              :'今日、いちばん多い課題は。';
+                              :'いま、いちばん多い課題は。';
   fitLine($('s1h'),82,44);fitLine($('s1s'),36,24);}
 const YOBI=['日','月','火','水','木','金','土'];
 function todayLabel(){const d=new Date();return `${d.getMonth()+1}/${d.getDate()}（${YOBI[d.getDay()]}）`}
@@ -678,8 +680,7 @@ W.forEach(w=>{const e=document.createElement('div');e.className='orb';
 /* 本日と、前日までを足した累計。初日は累計を出さない */
 function totalAll(){try{const a=loadAll(),t=today();let n=0;
   Object.keys(a).forEach(d=>{if(d!==t&&d>=EVENT_START)n+=(a[d].p||0)});return n}catch(e){return 0}}
-function chipTxt(){const pv=totalAll(),b='本日 '+people.toLocaleString()+'人';
-  return pv>0?b+'<s></s><i>累計 '+(pv+people).toLocaleString()+'人</i>':b}
+function chipTxt(){return '累計 '+people.toLocaleString()+'人'}
 function paint(){const m=maxV(),top=W.reduce((a,b)=>b.v>a.v?b:a),K=fitK();
   const hr=Math.min(1,tot()/14),V=(mode==='vote');
   /* 票数は上位3つだけ。18個ぶん並べると通路から読めずノイズになる */
@@ -752,7 +753,8 @@ function autoVote(){
 
 /* ================= スロット（1位発表） ================= */
 let s2tm=[];
-function s2Period(){$('s2k').textContent=`本日 ${todayLabel()}`}
+function s2Period(){const d=new Date(),t=`${d.getMonth()+1}/${d.getDate()}`;
+  $('s2k').textContent=(past.p|0)>0?`会期累計　12/1 - ${t}`:'リアルタイム集計'}
 function s2Gap(){const r=W.slice().sort((a,b)=>b.v-a.v),g=$('s2g');
   if(r.length<2||!r[0].v){g.style.opacity=0;return}
   const d=r[0].v-r[1].v;
@@ -1035,16 +1037,33 @@ if(VIEW)document.body.classList.add('view');
 const DKEY='nayami.v1';
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 function loadAll(){try{return JSON.parse(localStorage.getItem(DKEY)||'{}')}catch(e){return{}}}
+/* 保存するのは「本日ぶん」。画面が会期通算でも、記録は日別のまま保つ */
 function saveDay(){if(DEMO)return;try{const a=loadAll();
-  a[today()]={p:people,v:W.map(w=>w.v),n:lotN,w:lotWin,
+  a[today()]={p:(own.p|0)+(oth.p|0),v:W.map((w,i)=>(own.v[i]|0)+(oth.v[i]|0)),n:lotN,w:lotWin,
     o:{p:own.p|0,n:own.n|0,w:own.w|0,v:W.map((w,i)=>own.v[i]|0)}};
   localStorage.setItem(DKEY,JSON.stringify(a))}catch(e){}}
+/* 端末に残っている記録から、今日より前の合計を作る。
+   つながればサーバの値で上書きされる（netPull） */
+function pastLocal(){const r={p:0,n:0,w:0,v:W.map(()=>0)};
+  try{const a=loadAll(),t=today();
+    Object.keys(a).forEach(d=>{if(d>=t||d<EVENT_START)return;const x=a[d];
+      if(!x||!Array.isArray(x.v)||x.v.length!==W.length)return;
+      r.p+=x.p|0;r.n+=x.n|0;r.w+=x.w|0;
+      x.v.forEach((n,i)=>{if(i<r.v.length)r.v[i]+=n|0})})}catch(e){}
+  return r}
 function restoreDay(){const d=loadAll()[today()];
-  if(d&&Array.isArray(d.v)&&d.v.length===W.length){W.forEach((w,i)=>w.v=d.v[i]);people=d.p||0;lotN=d.n||0;lotWin=d.w||0;
+  past=pastLocal();
+  if(d&&Array.isArray(d.v)&&d.v.length===W.length){
+    lotN=d.n||0;lotWin=d.w||0;
     const o=d.o;
     if(o&&Array.isArray(o.v)&&o.v.length===W.length){own={p:o.p|0,n:o.n|0,w:o.w|0,v:o.v.map(x=>x|0)}}
-    else{own={p:people,n:lotN,w:lotWin,v:W.map(w=>w.v)}}   /* 旧データは全部この端末ぶんとみなす */
+    else{own={p:d.p|0,n:d.n|0,w:d.w|0,v:d.v.map(x=>x|0)}}   /* 旧データは全部この端末ぶんとみなす */
+    oth={p:Math.max(0,(d.p|0)-(own.p|0)),n:Math.max(0,(d.n|0)-(own.n|0)),
+      w:Math.max(0,(d.w|0)-(own.w|0)),
+      v:d.v.map((x,i)=>Math.max(0,(x|0)-(own.v[i]|0)))};
+    merge();
     return true}
+  if(!DEMO)merge();   /* 記録がない日でも、会期の累計は反映する */
   return false}
 /* 前日までで、いちばん新しい日の結果（昨日の1位の場面で使う）*/
 function prevDay(){try{const a=loadAll(),t=today();
@@ -1116,25 +1135,30 @@ async function netPush(){
 async function netPull(){
   if(!netLive())return;
   try{
-    const u=NET.url+'/rest/v1/'+NET.tbl+'?day=eq.'+encodeURIComponent(today())
-            +'&select=dev,p,n,w,v';
+    const u=NET.url+'/rest/v1/'+NET.tbl+'?day=gte.'+encodeURIComponent(EVENT_START)
+            +'&select=day,dev,p,n,w,v';
     const r=await fetch(u,{headers:{'apikey':NET.key,'Authorization':'Bearer '+NET.key},cache:'no-store'});
     if(!r.ok){netOK=false;netErr='取得 '+r.status+' '+(await r.text()).slice(0,120);return}
     const rows=await r.json();netErr='';
-    const o={p:0,n:0,w:0,v:W.map(()=>0)};
-    (rows||[]).forEach(x=>{ if(!x||x.dev===DEV)return;
-      o.p+=x.p|0;o.n+=x.n|0;o.w+=x.w|0;
-      (x.v||[]).forEach((n,i)=>{if(i<o.v.length)o.v[i]+=n|0})});
-    const ch=(o.p!==oth.p)||o.v.some((n,i)=>n!==oth.v[i]);
-    oth=o;netOK=true;netLast=Date.now();
+    const t=today();
+    const o={p:0,n:0,w:0,v:W.map(()=>0)};    /* 本日ぶん・他の端末 */
+    const pa={p:0,n:0,w:0,v:W.map(()=>0)};   /* 今日より前の日・全端末 */
+    const add=(g,x)=>{g.p+=x.p|0;g.n+=x.n|0;g.w+=x.w|0;
+      (x.v||[]).forEach((n,i)=>{if(i<g.v.length)g.v[i]+=n|0})};
+    (rows||[]).forEach(x=>{ if(!x||!x.day)return;
+      if(x.day===t){ if(x.dev!==DEV)add(o,x) }
+      else if(x.day<t)add(pa,x)});
+    const ch=(o.p!==oth.p)||(pa.p!==past.p)
+      ||o.v.some((n,i)=>n!==oth.v[i])||pa.v.some((n,i)=>n!==past.v[i]);
+    oth=o;past=pa;netOK=true;netLast=Date.now();
     if(ch){merge();queueSave();paint();if(mode==='idle')relax(80)}
   }catch(e){netOK=false;netErr='取得 '+String(e).slice(0,120)}}
 
 /* 画面の数字を own+oth で作り直す */
 function merge(){
-  people=(own.p|0)+(oth.p|0);
+  people=(past.p|0)+(own.p|0)+(oth.p|0);
   lotN=(own.n|0)+(oth.n|0); lotWin=(own.w|0)+(oth.w|0);
-  W.forEach((w,i)=>{w.v=(own.v[i]|0)+(oth.v[i]|0)});
+  W.forEach((w,i)=>{w.v=(past.v[i]|0)+(own.v[i]|0)+(oth.v[i]|0)});
   $('chip').innerHTML=chipTxt()}
 
 /* 自分ぶんを増やす。画面側の加算は既存コードがやっている */
@@ -1196,7 +1220,7 @@ addEventListener('pointerdown',()=>{if(mode!=='idle')touchVote()});
 (function(){const q0=new URLSearchParams(location.search);
   own.v=W.map(()=>0);oth.v=W.map(()=>0);
   const had=restoreDay();
-  if(!had&&q0.get('demo')==='0'){W.forEach(w=>w.v=0);people=0}   // 本番は0票から。デモは仮データのまま
+  /* 本番は会期の累計から。デモは仮データのまま（restoreDay が処理済み） */
   restoreHead();paint();relax(400);W.forEach(w=>{w.fx=w.x;w.fy=w.y});
   if(q0.get('demo')==='0')saveDay();})();
 
@@ -1207,7 +1231,7 @@ function enterS5(){const d=prevDay();if(!d)return;
   fitLine($('s5n'),124,56);}
 const SC=[{id:'s1',ms:14000},{id:'s2',ms:11000,in:enterS2},{id:'s3',ms:12000,in:enterS3},
           {id:'s4',ms:8000,in:enterS4},
-          {id:'s5',ms:9000,in:enterS5,skip:()=>!prevDay()}];
+          {id:'s5',ms:9000,in:enterS5,skip:()=>true}   /* 前日の結果は出さない（累計表示のため） */];
 function show(i,quiet){SC.forEach((s,k)=>$(s.id).classList.toggle('on',k===i));$('sr').classList.remove('on');cur=i;
   document.body.classList.toggle('scr0',i===0);   /* 案内はランキング画面のときだけ出す */
   field.style.display=i===0?'':'none';$('legend').style.display=(i===0&&mode!=='vote')?'':'none';
